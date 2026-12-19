@@ -1,6 +1,6 @@
 # System Design Simulator
 
-An interactive backend system-design simulator built for **L4/L5 (Senior Software Engineer)** reasoning — making bottlenecks, tail latency (`p50/p95/p99`), error cascades, cost/unit economics, and resilience trade-offs visible in real time.
+An interactive backend system-design simulator built for making bottlenecks, tail latency (`p50/p95/p99`), error cascades, cost/unit economics, and resilience trade-offs visible in real time.
 
 ---
 
