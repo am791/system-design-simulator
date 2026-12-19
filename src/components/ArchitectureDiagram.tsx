@@ -2,8 +2,6 @@ import { useState } from "react";
 import type { SimConfig, SimResult, SystemStatus } from "../types/system";
 import type { ComponentId } from "../data/componentInfo";
 
-const FLOW_VIZ_ENABLED = false;
-
 function colorFor(status: SystemStatus) {
   if (status === "healthy") return "rgba(22,163,74,0.14)";
   if (status === "degraded") return "rgba(245,158,11,0.16)";
@@ -54,59 +52,82 @@ export default function ArchitectureDiagram(props: {
   const readRatio = clamp01(config.readRatio);
   const writeRatio = 1 - readRatio;
 
-  // derive effective hitRate from sim (preferred) or fallback to baseCacheHitRate
-  const cacheNode = sim.diagram.nodes.find((n) => n.id === "cache");
-  const hitFromSubtitle =
-    cacheNode?.subtitle?.match(/Hit\s(\d+)%/i)?.[1] !== undefined
-      ? Number(cacheNode?.subtitle?.match(/Hit\s(\d+)%/i)?.[1]) / 100
-      : null;
-
-  const hitRate = config.cacheEnabled ? clamp01(hitFromSubtitle ?? config.baseCacheHitRate) : 0;
+  const hitRate = config.cacheEnabled ? clamp01(sim.cache.hitRate) : 0;
   const missRate = config.cacheEnabled ? clamp01(1 - hitRate) : 1;
+
+  const totalRps = Math.max(1, sim.traffic.rps);
+  const cdnEdgeShare = config.cdnEnabled ? clamp01(sim.cdn.edgeHitsRps / totalRps) : 0;
+  const originShare = clamp01(1 - cdnEdgeShare);
+  const originReadShare = clamp01(readRatio - cdnEdgeShare);
 
   // flows
   const flowRows: FlowRow[] = [
-    { key: "c-lb", label: "client → lb · http", pct: 1, active: true },
-    { key: "lb-app", label: "lb → app · route", pct: 1, active: true },
+    ...(config.cdnEnabled
+      ? [
+          {
+            key: "c-cdn",
+            label: "client → cdn · edge hit",
+            pct: cdnEdgeShare,
+            active: cdnEdgeShare > 0.001,
+          },
+          {
+            key: "cdn-lb",
+            label: "cdn → lb · origin",
+            pct: originShare,
+            active: originShare > 0.001,
+          },
+        ]
+      : [{ key: "c-lb", label: "client → lb · http", pct: 1, active: true }]),
+    { key: "lb-app", label: "lb → app · route", pct: originShare, active: originShare > 0.001 },
 
     // Reads attempt cache only if cache enabled
     {
       key: "app-cache",
       label: "app → cache · read",
-      pct: readRatio,
-      active: config.cacheEnabled && readRatio > 0,
+      pct: originReadShare,
+      active: config.cacheEnabled && originReadShare > 0.001,
     },
 
     // Cache hit serves response (optional row)
     {
       key: "cache-hit",
       label: "cache → app · hit (served)",
-      pct: readRatio * (config.cacheEnabled ? hitRate : 0),
-      active: config.cacheEnabled && readRatio > 0 && hitRate > 0,
+      pct: originReadShare * (config.cacheEnabled ? hitRate : 0),
+      active: config.cacheEnabled && originReadShare > 0.001 && hitRate > 0,
     },
 
-    // Cache miss goes to DB
+    // Cache miss goes to DB (or direct from app when cache is disabled)
     {
       key: "cache-db",
-      label: "cache → db · miss",
-      pct: readRatio * (config.cacheEnabled ? missRate : 1),
-      active: readRatio > 0, // even if cache disabled, reads go to DB path effectively
+      label: config.cacheEnabled ? "cache → db · miss" : "app → db · read (no cache)",
+      pct: originReadShare * (config.cacheEnabled ? missRate : 1),
+      active: originReadShare > 0.001,
     },
 
-    // Writes go directly to DB
+    // Writes go directly to DB, or asynchronously via queue + workers
     {
       key: "app-db-write",
-      label: "app → db · write",
+      label: config.asyncQueueEnabled ? "app → queue · enqueue" : "app → db · write",
       pct: writeRatio,
       active: writeRatio > 0,
     },
+    {
+      key: "queue-db-drain",
+      label: "queue → db · drain",
+      pct: writeRatio,
+      active: config.asyncQueueEnabled && writeRatio > 0,
+    },
   ];
 
-  const bottleneck = sim.saturation.bottleneck; // "app" | "cache" | "db"
+  const bottleneck = sim.saturation.bottleneck; // "app" | "cache" | "db" | "queue"
 
   const withEmphasis = flowRows.map((r) => {
     // highlight DB-bound flows when DB is bottleneck
-    if (bottleneck === "db" && (r.key === "cache-db" || r.key === "app-db-write")) {
+    if (bottleneck === "db" && (r.key === "cache-db" || r.key === "app-db-write" || r.key === "queue-db-drain")) {
+      return { ...r, emphasis: "high" as const };
+    }
+    // highlight queue flows when queue is bottleneck
+    if (bottleneck === "queue" && (r.key === "app-db-write" || r.key === "queue-db-drain")) {
       return { ...r, emphasis: "high" as const };
     }
     // highlight cache flow when cache is bottleneck
@@ -175,7 +196,7 @@ export default function ArchitectureDiagram(props: {
             className={`flowToggleBtn ${showFlow ? "active" : ""}`}
             onClick={() => setShowFlow((v) => !v)}
           >
-            {showFlow ? "Hide request flow" : "Explain request flow (coming soon)"}
+            {showFlow ? "Hide request flow" : "Explain request flow"}
 
           </button>
           <div className="flowToggleHint">
@@ -184,35 +205,24 @@ export default function ArchitectureDiagram(props: {
         </div>
 
         {showFlow ? (
-  FLOW_VIZ_ENABLED ? (
-    <div className="edges">
-      {withEmphasis
-        .filter((r) => r.active && r.pct > 0.001)
-        .map((r) => (
-          <div
-            key={r.key}
-            className={`edge edge-${r.emphasis}`}
-            title={`${Math.round(r.pct * 100)}% of total requests`}
-          >
-            <div className="edgeDot" />
-            <div className="edgeLabel">
-              {r.label}
-              <span className="edgePct">{Math.round(r.pct * 100)}%</span>
-            </div>
+          <div className="edges">
+            {withEmphasis
+              .filter((r) => r.active && r.pct > 0.001)
+              .map((r) => (
+                <div
+                  key={r.key}
+                  className={`edge edge-${r.emphasis}`}
+                  title={`${Math.round(r.pct * 100)}% of total requests`}
+                >
+                  <div className="edgeDot" />
+                  <div className="edgeLabel">
+                    {r.label}
+                    <span className="edgePct">{Math.round(r.pct * 100)}%</span>
+                  </div>
+                </div>
+              ))}
           </div>
-        ))}
-    </div>
-  ) : (
-    <div className="flowComingSoon">
-      <div className="flowCSIcon">🧭</div>
-      <div className="flowCSTitle">Request flow visualization</div>
-      <div className="flowCSDesc">
-        Dynamic request paths, percentages, and bottleneck highlighting
-        will be available in the next release.
-      </div>
-    </div>
-  )
-) : null}
+        ) : null}
         <div className="hotspots">
           <div className="hotTitle">Hotspots</div>
           <div className="hotRow">
@@ -234,6 +244,33 @@ export default function ArchitectureDiagram(props: {
             ))}
           </div>
         </div>
+
+        <div className="hotspots">
+          <div className="hotTitle">Single Points of Failure (SPOF)</div>
+          <div className="hotRow">
+            {sim.diagram.spofs.length > 0 ? (
+              sim.diagram.spofs.map((s) => (
+                <span
+                  key={s.id}
+                  className="hot"
+                  title={s.detail}
+                  style={{
+                    borderColor:
+                      s.severity === "high"
+                        ? "rgba(239,68,68,0.35)"
+                        : "rgba(245,158,11,0.35)",
+                  }}
+                >
+                  {s.label}
+                </span>
+              ))
+            ) : (
+              <span className="hot" style={{ borderColor: "rgba(22,163,74,0.35)" }}>
+                None detected
+              </span>
+            )}
+          </div>
+        </div>
       </div>
 
       <style>{`
@@ -246,7 +283,7 @@ export default function ArchitectureDiagram(props: {
         }
         .nodes{
           display:grid;
-          grid-template-columns: repeat(5, minmax(140px, 1fr));
+          grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
           gap:12px;
         }
         .node{

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { SimConfig, SimResult } from "../types/system";
 import RecommendedActions from "./RecommendedActions";
 import { COST_MODEL_NOTE } from "../data/notes";
@@ -12,6 +13,7 @@ export default function MetricsPanel(props: {
   onJump: (anchorId: string) => void;
 }) {
   const { sim } = props;
+  const [showCostNote, setShowCostNote] = useState(false);
 
   return (
     <div className="card">
@@ -30,15 +32,42 @@ export default function MetricsPanel(props: {
               <td style={{ textAlign: "right", fontWeight: 900 }}>{Math.round(sim.latency.p95)} ms</td>
             </tr>
             <tr>
+              <td>p99 latency</td>
+              <td style={{ textAlign: "right", fontWeight: 900 }}>{Math.round(sim.latency.p99)} ms</td>
+            </tr>
+            <tr>
               <td>Error rate</td>
               <td style={{ textAlign: "right", fontWeight: 900 }}>{(sim.errors.rate * 100).toFixed(2)}%</td>
             </tr>
+            {sim.rateLimit.shedRps >= 1 && (
+              <tr>
+                <td>Backend 5xx / 429 shed</td>
+                <td style={{ textAlign: "right", fontWeight: 900 }}>
+                  {(sim.rateLimit.downstreamErrorRate * 100).toFixed(2)}% / {(sim.rateLimit.shedRate * 100).toFixed(1)}%
+                </td>
+              </tr>
+            )}
             <tr>
               <td>Primary issue</td>
               <td style={{ textAlign: "right", fontWeight: 900 }}>{sim.errors.reason}</td>
             </tr>
           </tbody>
         </table>
+
+        <div className="small" style={{ marginTop: 10 }}>
+          <b>Path latencies:</b>{" "}
+          {props.config.cacheEnabled && props.config.readRatio > 0
+            ? `Hit ${Math.round(sim.latency.paths.hitMs)} ms`
+            : "Hit —"}{" "}
+          ·{" "}
+          {props.config.readRatio > 0
+            ? `${props.config.cacheEnabled ? "Miss" : "DB read"} ${Math.round(sim.latency.paths.missMs)} ms`
+            : "Read —"}{" "}
+          ·{" "}
+          {props.config.readRatio < 1
+            ? `Write ${Math.round(sim.latency.paths.writeMs)} ms`
+            : "Write —"}
+        </div>
 
         {sim.latency.notes.length > 0 && (
           <div style={{ marginTop: 10 }} className="small">
@@ -64,12 +93,38 @@ export default function MetricsPanel(props: {
             </tr>
             <tr>
               <td>Cache</td>
-              <td style={{ textAlign: "right", fontWeight: 900 }}>{pct(sim.saturation.cache)}</td>
+              <td style={{ textAlign: "right", fontWeight: 900 }}>
+                {sim.skew.active && props.config.cacheEnabled
+                  ? `${pct(sim.saturation.cache)} (avg ${pct(sim.skew.cacheAvg)})`
+                  : pct(sim.saturation.cache)}
+              </td>
             </tr>
             <tr>
               <td>DB</td>
-              <td style={{ textAlign: "right", fontWeight: 900 }}>{pct(sim.saturation.db)}</td>
+              <td style={{ textAlign: "right", fontWeight: 900 }}>
+                {sim.skew.active && props.config.dbEnabled
+                  ? `${pct(sim.saturation.db)} (avg ${pct(sim.skew.dbAvg)})`
+                  : pct(sim.saturation.db)}
+              </td>
             </tr>
+            {props.config.dbEnabled && (
+              <tr>
+                <td>DB connections</td>
+                <td style={{ textAlign: "right", fontWeight: 900 }}>
+                  {sim.db.connsUsed} / {sim.db.connsMax} ({pct(sim.db.connSat)})
+                </td>
+              </tr>
+            )}
+            {props.config.asyncQueueEnabled && (
+              <tr>
+                <td>Queue + workers</td>
+                <td style={{ textAlign: "right", fontWeight: 900 }}>
+                  {sim.queue.backlogPerSec >= 1
+                    ? `${pct(sim.queue.sat)} (+${Math.round(sim.queue.backlogPerSec)}/s)`
+                    : pct(sim.queue.sat)}
+                </td>
+              </tr>
+            )}
             <tr>
               <td>Bottleneck</td>
               <td style={{ textAlign: "right", fontWeight: 900 }}>{sim.saturation.bottleneck.toUpperCase()}</td>
@@ -96,6 +151,48 @@ export default function MetricsPanel(props: {
               <td>Writes</td>
               <td style={{ textAlign: "right", fontWeight: 900 }}>{Math.round(sim.traffic.writes)}</td>
             </tr>
+            {sim.cdn.enabled && (
+              <>
+                <tr>
+                  <td>Edge CDN hits</td>
+                  <td style={{ textAlign: "right", fontWeight: 900 }}>{Math.round(sim.cdn.edgeHitsRps)} rps</td>
+                </tr>
+                <tr>
+                  <td>Origin RPS</td>
+                  <td style={{ textAlign: "right", fontWeight: 900 }}>{Math.round(sim.cdn.originRps)} rps</td>
+                </tr>
+              </>
+            )}
+            {sim.rateLimit.shedRps >= 1 && (
+              <>
+                <tr>
+                  <td>Accepted</td>
+                  <td style={{ textAlign: "right", fontWeight: 900 }}>{Math.round(sim.rateLimit.acceptedRps)} rps</td>
+                </tr>
+                <tr>
+                  <td>Shed (429)</td>
+                  <td style={{ textAlign: "right", fontWeight: 900 }}>
+                    {Math.round(sim.rateLimit.shedRps)} rps ({(sim.rateLimit.shedRate * 100).toFixed(1)}%)
+                  </td>
+                </tr>
+              </>
+            )}
+            {sim.retries.extraRps >= 1 && (
+              <>
+                <tr>
+                  <td>Retry traffic</td>
+                  <td style={{ textAlign: "right", fontWeight: 900 }}>
+                    +{Math.round(sim.retries.extraRps)} rps ({sim.retries.multiplier.toFixed(2)}×)
+                  </td>
+                </tr>
+                <tr>
+                  <td>Effective RPS</td>
+                  <td style={{ textAlign: "right", fontWeight: 900 }}>
+                    {Math.round(sim.retries.effectiveRps)}
+                  </td>
+                </tr>
+              </>
+            )}
           </tbody>
         </table>
       </div>
@@ -106,7 +203,9 @@ export default function MetricsPanel(props: {
           <button
             className="miniInfoBtn"
             title={COST_MODEL_NOTE}
-            aria-label="Cost model note"
+            aria-label="Toggle cost model note"
+            aria-expanded={showCostNote}
+            onClick={() => setShowCostNote((v) => !v)}
           >
             ⓘ
           </button>
@@ -126,14 +225,20 @@ export default function MetricsPanel(props: {
               <td style={{ fontWeight: 900 }}>Total</td>
               <td style={{ textAlign: "right", fontWeight: 900 }}>${Math.round(sim.cost.monthlyTotal)}</td>
             </tr>
+            <tr>
+              <td>Cost / 1M requests</td>
+              <td style={{ textAlign: "right", fontWeight: 900 }}>${sim.cost.costPerMillionReq.toFixed(2)}</td>
+            </tr>
           </tbody>
         </table>
 
-        <div className="small" style={{ marginTop: 10 }}>
-          <b>Cost Model Note: </b>
-          This simulator uses a simplified cost model to highlight relative trade-offs (scale vs performance vs cost).<br />
-          If we want cloud-accurate estimates, we can plug in AWS/GCP pricing tables and instance/DB/cache SKUs as a future enhancement.
-        </div>
+        {showCostNote && (
+          <div className="small" style={{ marginTop: 10 }}>
+            <b>Cost Model Note: </b>
+            This simulator uses a simplified cost model to highlight relative trade-offs (scale vs performance vs cost).<br />
+            If we want cloud-accurate estimates, we can plug in AWS/GCP pricing tables and instance/DB/cache SKUs as a future enhancement.
+          </div>
+        )}
       </div>
 
       <RecommendedActions

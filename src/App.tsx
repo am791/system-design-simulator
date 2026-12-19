@@ -3,14 +3,18 @@ import ControlPanel from "./components/ControlPanel";
 import ArchitectureDiagram from "./components/ArchitectureDiagram";
 import MetricsPanel from "./components/MetricsPanel";
 import ComponentInfoDrawer from "./components/ComponentInfoDrawer";
+import SloPanel, { type SloProfileKey } from "./components/SloPanel";
+import SnapshotDiff, { type SimSnapshot } from "./components/SnapshotDiff";
 import { PRESETS, type PresetKey } from "./data/presets";
 import { simulate } from "./utils/simulator";
 import type { SimConfig } from "./types/system";
 import type { ComponentId } from "./data/componentInfo";
 
 export default function App() {
-  const [presetKey, setPresetKey] = useState<PresetKey>("baseline");
+  const [presetKey, setPresetKey] = useState<PresetKey | null>("baseline");
   const [config, setConfig] = useState<SimConfig>(PRESETS.baseline.config);
+  const [sloProfile, setSloProfile] = useState<SloProfileKey>("saas");
+  const [snapshot, setSnapshot] = useState<SimSnapshot | null>(null);
 
   const sim = useMemo(() => simulate(config), [config]);
 
@@ -32,6 +36,25 @@ export default function App() {
   const onApplyPreset = (key: PresetKey) => {
     setPresetKey(key);
     setConfig(PRESETS[key].config);
+  };
+
+  const onConfigChange = (next: SimConfig) => {
+    setPresetKey(null);
+    setConfig(next);
+  };
+
+  const onPinSnapshot = () => {
+    setSnapshot({
+      label: presetKey ? PRESETS[presetKey].name : "Custom config",
+      config,
+      sim,
+    });
+  };
+
+  const onRestoreSnapshot = () => {
+    if (!snapshot) return;
+    setPresetKey(null);
+    setConfig(snapshot.config);
   };
 
   return (
@@ -57,6 +80,10 @@ export default function App() {
               <span className="v">{Math.round(sim.latency.p95)} ms</span>
             </div>
             <div className="kv">
+              <span className="k">p99</span>
+              <span className="v">{Math.round(sim.latency.p99)} ms</span>
+            </div>
+            <div className="kv">
               <span className="k">Errors</span>
               <span className="v">{(sim.errors.rate * 100).toFixed(2)}%</span>
             </div>
@@ -75,7 +102,7 @@ export default function App() {
             presets={PRESETS}
             config={config}
             onApplyPreset={onApplyPreset}
-            onChange={setConfig}
+            onChange={onConfigChange}
             onOpenInfo={openInfo}
           />
         </aside>
@@ -88,6 +115,20 @@ export default function App() {
             </div>
             <ArchitectureDiagram sim={sim} config={config} onOpenInfo={openInfo} />
           </div>
+
+          <SloPanel
+            sim={sim}
+            profileKey={sloProfile}
+            onChangeProfile={setSloProfile}
+          />
+
+          <SnapshotDiff
+            snapshot={snapshot}
+            currentSim={sim}
+            onPin={onPinSnapshot}
+            onRestore={onRestoreSnapshot}
+            onClear={() => setSnapshot(null)}
+          />
         </main>
 
         <aside className="panel">

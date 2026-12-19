@@ -24,8 +24,8 @@ export default function RecommendedActions(props: {
           <div key={idx} className="recItem">
             <div className="recHeader">
               <span className="recTitle">{r.title}</span>
-              <span className={`pill pill-${sim.status}`}>
-                {sim.saturation.bottleneck}
+              <span className={`pill pill-${r.severity}`}>
+                {r.badge}
               </span>
             </div>
 
@@ -54,12 +54,28 @@ export default function RecommendedActions(props: {
 function mapActionToSection(action: string) {
   const a = action.toLowerCase();
 
+  if (a.includes("queue") || a.includes("worker") || a.includes("dlq") || a.includes("lag")) {
+    return "sec-queue";
+  }
   if (a.includes("cache")) return "sec-cache";
-  if (a.includes("db")) return "sec-db";
-  if (a.includes("partition")) return "sec-db";
-  if (a.includes("replication")) return "sec-db";
-  if (a.includes("instance") || a.includes("app")) return "sec-app";
-  if (a.includes("traffic") || a.includes("rate")) return "sec-traffic";
+  if (a.includes("db") || a.includes("write") || a.includes("partition") || a.includes("replication")) {
+    return "sec-db";
+  }
+  if (a.includes("instance") || a.includes("app") || a.includes("compute")) return "sec-app";
+  if (
+    a.includes("retry") ||
+    a.includes("backoff") ||
+    a.includes("jitter") ||
+    a.includes("circuit") ||
+    a.includes("skew") ||
+    a.includes("traffic") ||
+    a.includes("rate") ||
+    a.includes("payload") ||
+    a.includes("variance") ||
+    a.includes("uneven")
+  ) {
+    return "sec-traffic";
+  }
 
   return "sec-app";
 }

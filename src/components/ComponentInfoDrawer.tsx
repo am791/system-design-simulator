@@ -26,13 +26,17 @@ const CONTROL_ANCHORS: Partial<Record<ComponentId, string>> = {
   app_section: "sec-app",
   cache_section: "sec-cache",
   db_section: "sec-db",
+  queue_section: "sec-queue",
+  chaos_section: "sec-chaos",
   latency_section: "sec-latency",
 
   // Node info can link to relevant knobs too:
   client: "sec-traffic",
+  cdn: "sec-cache",
   lb: "sec-app",
   app: "sec-app",
   cache: "sec-cache",
+  queue: "sec-queue",
   db: "sec-db",
 };
 
@@ -213,6 +217,12 @@ function buildLiveMetrics(id: ComponentId, sim: SimResult, cfg: SimConfig) {
         { k: "Reads", v: String(Math.round(sim.traffic.reads)) },
         { k: "Writes", v: String(Math.round(sim.traffic.writes)) },
         { k: "Payload", v: `${Math.round(cfg.payloadKB)} KB` },
+        { k: "Skew", v: pct(cfg.hotKeySkew) },
+        {
+          k: "Retry policy",
+          v: cfg.retryPolicy === "none" ? "OFF" : cfg.retryPolicy === "naive" ? "Naive" : "Backoff + jitter",
+        },
+        { k: "Retry mult", v: `${sim.retries.multiplier.toFixed(2)}×` },
       ];
 
     case "app":
@@ -226,27 +236,50 @@ function buildLiveMetrics(id: ComponentId, sim: SimResult, cfg: SimConfig) {
       ];
 
     case "cache":
-    case "cache_section": {
-      const cacheNode = sim.diagram.nodes.find((n) => n.id === "cache");
-      const hit = cacheNode?.subtitle?.match(/Hit\s(\d+)%/i)?.[1]; // from subtitle like "Hit 72%"
+    case "cache_section":
       return [
         ...base,
         { k: "Cache sat", v: pct(sat.cache) },
         { k: "Enabled", v: cfg.cacheEnabled ? "ON" : "OFF" },
-        { k: "Hit rate", v: cfg.cacheEnabled ? `${hit ?? Math.round(cfg.baseCacheHitRate * 100)}%` : "—" },
+        { k: "Hit rate", v: cfg.cacheEnabled ? pct(sim.cache.hitRate) : "—" },
+        { k: "Hits", v: cfg.cacheEnabled ? `${Math.round(sim.cache.hits)} rps` : "—" },
+        { k: "Misses", v: cfg.cacheEnabled ? `${Math.round(sim.cache.misses)} rps` : "—" },
         { k: "Cap", v: `${Math.round(cfg.cacheRpsCapacity)} rps` },
       ];
-    }
+
+    case "queue":
+    case "queue_section":
+      return [
+        ...base,
+        { k: "Queue sat", v: pct(sim.queue.sat) },
+        { k: "Enabled", v: cfg.asyncQueueEnabled ? "ON" : "OFF" },
+        { k: "Incoming", v: cfg.asyncQueueEnabled ? `${Math.round(sim.queue.incomingRps)} rps` : "—" },
+        { k: "Drain cap", v: cfg.asyncQueueEnabled ? `${Math.round(sim.queue.drainCapQps)} qps` : "—" },
+        { k: "Backlog", v: sim.queue.backlogPerSec >= 1 ? `+${Math.round(sim.queue.backlogPerSec)}/s` : "0/s" },
+      ];
 
     case "db":
     case "db_section":
       return [
         ...base,
         { k: "DB sat", v: pct(sat.db) },
+        { k: "Read sat", v: pct(sim.db.satRead) },
+        { k: "Write sat", v: pct(sim.db.satWrite) },
+        { k: "Connections", v: cfg.dbEnabled ? `${sim.db.connsUsed}/${sim.db.connsMax}` : "—" },
+        { k: "Pooler", v: cfg.dbPoolerEnabled ? "ON" : "OFF" },
         { k: "DB cap", v: `${Math.round(cfg.dbQpsCapacity)} qps` },
         { k: "Write penalty", v: `${cfg.dbWritePenalty.toFixed(2)}×` },
         { k: "Replication", v: cfg.replicationEnabled ? "ON" : "OFF" },
         { k: "Partitioning", v: cfg.partitioningEnabled ? "ON" : "OFF" },
+      ];
+
+    case "cdn":
+      return [
+        ...base,
+        { k: "Enabled", v: cfg.cdnEnabled ? "ON" : "OFF" },
+        { k: "Edge hit rate", v: cfg.cdnEnabled ? pct(sim.cdn.hitRate) : "—" },
+        { k: "Edge hits", v: `${Math.round(sim.cdn.edgeHitsRps)} rps` },
+        { k: "To origin", v: `${Math.round(sim.cdn.originRps)} rps` },
       ];
 
     case "lb":
@@ -254,6 +287,16 @@ function buildLiveMetrics(id: ComponentId, sim: SimResult, cfg: SimConfig) {
         ...base,
         { k: "Bottleneck", v: sat.bottleneck.toUpperCase() },
         { k: "Worst sat", v: pct(sat.worst) },
+        { k: "Rate limit", v: cfg.rateLimitEnabled ? `${Math.round(cfg.rateLimitRps)} rps` : "OFF" },
+        { k: "Shed (429)", v: sim.rateLimit.shedRps >= 1 ? `${Math.round(sim.rateLimit.shedRps)} rps` : "0" },
+      ];
+
+    case "chaos_section":
+      return [
+        ...base,
+        { k: "Faults", v: sim.chaos.activeFaults.length > 0 ? sim.chaos.activeFaults.join(", ") : "None" },
+        { k: "DB outage", v: sim.chaos.dbOutage ? "YES" : "NO" },
+        { k: "App outage", v: sim.chaos.singleAppOutage ? "YES" : "NO" },
       ];
 
     case "latency_section":

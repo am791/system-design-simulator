@@ -107,10 +107,12 @@ a { color: inherit; text-decoration: none; }
   overflow: auto;
   padding: 0;
   border-radius: var(--radius);
+  min-width: 0;
 }
 
 .main {
   min-height: calc(100vh - 110px);
+  min-width: 0;
 }
 
 .card {
@@ -653,4 +655,83 @@ a { color: inherit; text-decoration: none; }
   color: rgba(120,53,15,0.85);
   line-height: 1.35;
 }
+
+/* ---------- SLO Scorecard ---------- */
+.sloHeader{
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sloGrid{
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+}
+
+.sloCheck{
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 10px 12px;
+  background: rgba(255,255,255,0.65);
+}
+
+.sloCheck-pass{
+  border-color: rgba(22,163,74,0.28);
+  background: rgba(22,163,74,0.06);
+}
+
+.sloCheck-fail{
+  border-color: rgba(239,68,68,0.28);
+  background: rgba(239,68,68,0.06);
+}
+
+.sloCheckTop{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.sloCheckLabel{
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.sloBadge{
+  font-size: 10px;
+  font-weight: 900;
+  padding: 2px 6px;
+  border-radius: 999px;
+}
+
+.sloBadge-pass{
+  color: var(--good);
+  background: rgba(22,163,74,0.14);
+}
+
+.sloBadge-fail{
+  color: var(--bad);
+  background: rgba(239,68,68,0.14);
+}
+
+.sloCheckVal{
+  margin-top: 6px;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+
+.sloCheckGoal{
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.delta-good{ color: var(--good); }
+.delta-bad{ color: var(--bad); }
+.delta-neutral{ color: var(--muted); }
 

@@ -1,8 +1,10 @@
 export type ComponentId =
   | "client"
+  | "cdn"
   | "lb"
   | "app"
   | "cache"
+  | "queue"
   | "db"
   // Control panel sections
   | "preset_section"
@@ -10,6 +12,8 @@ export type ComponentId =
   | "app_section"
   | "cache_section"
   | "db_section"
+  | "queue_section"
+  | "chaos_section"
   | "latency_section";
 
 export type ComponentInfo = {
@@ -35,6 +39,18 @@ export const COMPONENT_INFO: Record<ComponentId, ComponentInfo> = {
     symptoms: ["Not a bottleneck itself—exposes downstream bottlenecks as load increases"],
     fixes: ["Rate limit", "Smooth bursts (queue)", "Use CDN/edge caching (future extension)"],
     notes: ["This is a simplified single-service traffic model."],
+  },
+
+  cdn: {
+    id: "cdn",
+    title: "CDN / Edge Cache",
+    overview:
+      "Serves cacheable reads from edge PoPs closer to users, slashing origin load, p50 latency, and internet egress cost.",
+    affectedBy: ["CDN enabled", "Edge hit rate", "Read ratio", "Payload size"],
+    affects: ["Origin RPS (LB/App/Cache/DB)", "Egress bill ($0.03/GB edge vs $0.09/GB origin)", "Global p50 latency"],
+    symptoms: ["Low edge hit rate or write-heavy traffic reduces CDN benefit"],
+    fixes: ["Set proper Cache-Control headers & TTLs", "Use immutable asset hashing"],
+    notes: ["Writes always bypass CDN and go to origin."],
   },
 
   lb: {
@@ -71,6 +87,18 @@ export const COMPONENT_INFO: Record<ComponentId, ComponentInfo> = {
     symptoms: ["Low hit rate → DB saturates", "Cache saturation → cascading misses/timeouts"],
     fixes: ["Increase cache capacity", "Improve hit rate (keys/TTL/warmup)", "Multi-layer caching (future extension)"],
     notes: ["Cache helps reads; doesn’t remove write load from DB."],
+  },
+
+  queue: {
+    id: "queue",
+    title: "Queue + Workers",
+    overview:
+      "Buffers write requests asynchronously so clients wait only for fast enqueue while background workers drain smoothly into the DB.",
+    affectedBy: ["Write RPS", "Worker drain capacity (QPS)"],
+    affects: ["Write path latency (much lower)", "DB write smoothing", "Consumer lag / eventual consistency"],
+    symptoms: ["Drain capacity < write RPS → backlog grows continuously (consumer lag)"],
+    fixes: ["Scale worker drain QPS", "Batch writes or add DLQ + backpressure"],
+    notes: ["Trades strict read-your-writes consistency for lower tail latency and spike smoothing."],
   },
 
   db: {
@@ -155,6 +183,30 @@ export const COMPONENT_INFO: Record<ComponentId, ComponentInfo> = {
     symptoms: ["DB saturation causes p95 spikes", "Overload produces timeouts and errors"],
     fixes: ["Scale DB capacity", "Replication for reads", "Partitioning for writes", "Increase cache hit rate"],
     notes: ["This abstracts away IO/locks/indexes into throughput + penalty knobs."],
+  },
+
+  queue_section: {
+    id: "queue_section",
+    title: "Async Queue + Workers",
+    overview:
+      "Decouples writes from the synchronous request path. Clients receive fast enqueue acks while workers drain to the database at a controlled rate.",
+    affectedBy: ["Async queue toggle", "Worker drain QPS slider"],
+    affects: ["Write latency", "DB write spike smoothing", "Queue consumer lag"],
+    symptoms: ["If write RPS exceeds drain QPS, queue backlog grows unbounded"],
+    fixes: ["Increase worker drain capacity", "Rate limit incoming writes or batch updates"],
+    notes: ["Real systems also need idempotent consumers and a dead-letter queue (DLQ)."],
+  },
+
+  chaos_section: {
+    id: "chaos_section",
+    title: "Chaos / Game Day",
+    overview:
+      "Inject real production incidents to test resilience, N+1 redundancy, and graceful degradation.",
+    affectedBy: ["Cache cold start", "AZ outage", "DB failover"],
+    affects: ["Effective capacity", "Cache hit rate", "Outage blast radius & tail latency"],
+    symptoms: ["Single-instance or unreplicated DBs suffer total outage under failure"],
+    fixes: ["Run ≥2 app instances", "Enable DB replication", "Protect DB with rate limiting & async queues"],
+    notes: ["Provisioned costs stay unchanged during incidents — you still pay for downed capacity."],
   },
 
   latency_section: {

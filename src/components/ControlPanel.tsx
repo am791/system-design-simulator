@@ -10,7 +10,7 @@ type Preset = {
 };
 
 export default function ControlPanel(props: {
-  presetKey: PresetKey;
+  presetKey: PresetKey | null;
   presets: Record<PresetKey, Preset>;
   config: SimConfig;
   onApplyPreset: (k: PresetKey) => void;
@@ -82,8 +82,8 @@ export default function ControlPanel(props: {
         <input
           className="input"
           type="range"
-          min={0.1}
-          max={0.98}
+          min={0}
+          max={1}
           step={0.01}
           value={config.readRatio}
           onChange={(e) => set({ readRatio: Number(e.target.value) })}
@@ -106,6 +106,81 @@ export default function ControlPanel(props: {
           step={1}
           value={config.payloadKB}
           onChange={(e) => set({ payloadKB: Number(e.target.value) })}
+        />
+
+        <div style={{ height: 10 }} />
+
+        <div className="row">
+          <div>
+            <div className="label">Hot-key skew</div>
+            <div className="help">0% = uniform keys, 100% = celebrity hot key.</div>
+          </div>
+          <span className="badge">{Math.round(config.hotKeySkew * 100)}%</span>
+        </div>
+        <input
+          className="input"
+          type="range"
+          min={0}
+          max={1}
+          step={0.05}
+          value={config.hotKeySkew}
+          onChange={(e) => set({ hotKeySkew: Number(e.target.value) })}
+        />
+
+        <div style={{ height: 10 }} />
+
+        <div>
+          <div className="label">Retry policy</div>
+          <div className="help">Naive retries amplify overload; backoff + jitter bounds retries.</div>
+          <div className="btnRow" style={{ marginTop: 6 }}>
+            <button
+              className={`btn ${config.retryPolicy === "none" ? "btn-primary" : ""}`}
+              onClick={() => set({ retryPolicy: "none" })}
+            >
+              Off
+            </button>
+            <button
+              className={`btn ${config.retryPolicy === "naive" ? "btn-primary" : ""}`}
+              onClick={() => set({ retryPolicy: "naive" })}
+            >
+              Naive
+            </button>
+            <button
+              className={`btn ${config.retryPolicy === "backoffJitter" ? "btn-primary" : ""}`}
+              onClick={() => set({ retryPolicy: "backoffJitter" })}
+            >
+              Backoff + jitter
+            </button>
+          </div>
+        </div>
+
+        <div style={{ height: 10 }} />
+
+        <div className="row" style={{ marginBottom: 6 }}>
+          <div>
+            <div className="label">Rate limiting (429)</div>
+            <div className="help">Sheds excess load at the edge to protect downstream tiers.</div>
+          </div>
+          <button
+            className={`btn ${config.rateLimitEnabled ? "btn-primary" : ""}`}
+            onClick={() => set({ rateLimitEnabled: !config.rateLimitEnabled })}
+          >
+            {config.rateLimitEnabled ? "ON" : "OFF"}
+          </button>
+        </div>
+        <div className="row" style={{ marginBottom: 4 }}>
+          <div className="label">Rate limit cap</div>
+          <span className="badge">{Math.round(config.rateLimitRps)} rps</span>
+        </div>
+        <input
+          className="input"
+          type="range"
+          min={50}
+          max={2000}
+          step={25}
+          value={config.rateLimitRps}
+          disabled={!config.rateLimitEnabled}
+          onChange={(e) => set({ rateLimitRps: Number(e.target.value) })}
         />
       </div>
 
@@ -166,11 +241,41 @@ export default function ControlPanel(props: {
 
       <div className="section" id="sec-cache">
         <SectionHeader
-          title="Cache"
-          description="Improves read scalability by reducing DB reads."
+          title="Cache & CDN"
+          description="Edge CDN + origin cache reduce DB reads and egress cost."
           infoId="cache_section"
           onOpenInfo={onOpenInfo}
         />
+
+        <div className="row" style={{ marginBottom: 6 }}>
+          <div>
+            <div className="label">CDN / edge cache</div>
+            <div className="help">Serves cacheable reads from edge ($0.03/GB vs $0.09/GB origin).</div>
+          </div>
+          <button
+            className={`btn ${config.cdnEnabled ? "btn-primary" : ""}`}
+            onClick={() => set({ cdnEnabled: !config.cdnEnabled })}
+          >
+            {config.cdnEnabled ? "ON" : "OFF"}
+          </button>
+        </div>
+
+        <div className="row" style={{ marginBottom: 4 }}>
+          <div className="label">Edge hit rate (reads)</div>
+          <span className="badge">{Math.round(config.cdnHitRate * 100)}%</span>
+        </div>
+        <input
+          className="input"
+          type="range"
+          min={0.1}
+          max={0.9}
+          step={0.05}
+          value={config.cdnHitRate}
+          disabled={!config.cdnEnabled}
+          onChange={(e) => set({ cdnHitRate: Number(e.target.value) })}
+        />
+
+        <div style={{ height: 12 }} />
 
         <div className="row">
           <div>
@@ -308,6 +413,105 @@ export default function ControlPanel(props: {
               {config.partitioningEnabled ? "ON" : "OFF"}
             </button>
           </div>
+        </div>
+
+        <div style={{ height: 10 }} />
+
+        <div className="row" style={{ marginBottom: 0 }}>
+          <div>
+            <div className="label">Connection pooler</div>
+            <div className="help">PgBouncer / proxy multiplexes app → DB connections.</div>
+          </div>
+          <button
+            className={`btn ${config.dbPoolerEnabled ? "btn-primary" : ""}`}
+            disabled={!config.dbEnabled}
+            onClick={() => set({ dbPoolerEnabled: !config.dbPoolerEnabled })}
+          >
+            {config.dbPoolerEnabled ? "ON" : "OFF"}
+          </button>
+        </div>
+      </div>
+
+      <div className="section" id="sec-queue">
+        <SectionHeader
+          title="Async queue + workers"
+          description="Decouple writes to smooth spikes and cut sync write latency."
+          infoId="queue_section"
+          onOpenInfo={onOpenInfo}
+        />
+
+        <div className="row" style={{ marginBottom: 6 }}>
+          <div>
+            <div className="label">Async write queue</div>
+            <div className="help">Eventual consistency; clients wait for enqueue only.</div>
+          </div>
+          <button
+            className={`btn ${config.asyncQueueEnabled ? "btn-primary" : ""}`}
+            onClick={() => set({ asyncQueueEnabled: !config.asyncQueueEnabled })}
+          >
+            {config.asyncQueueEnabled ? "ON" : "OFF"}
+          </button>
+        </div>
+
+        <div className="row" style={{ marginBottom: 4 }}>
+          <div className="label">Worker drain cap</div>
+          <span className="badge">{Math.round(config.queueWorkerQps)} qps</span>
+        </div>
+        <input
+          className="input"
+          type="range"
+          min={50}
+          max={1000}
+          step={25}
+          value={config.queueWorkerQps}
+          disabled={!config.asyncQueueEnabled}
+          onChange={(e) => set({ queueWorkerQps: Number(e.target.value) })}
+        />
+      </div>
+
+      <div className="section" id="sec-chaos">
+        <SectionHeader
+          title="Chaos / game day"
+          description="Inject real incidents to stress-test redundancy and SPOFs."
+          infoId="chaos_section"
+          onOpenInfo={onOpenInfo}
+        />
+
+        <div className="btnRow">
+          <button
+            className={`btn ${config.chaosCacheColdStart ? "btn-primary" : ""}`}
+            disabled={!config.cacheEnabled}
+            onClick={() => set({ chaosCacheColdStart: !config.chaosCacheColdStart })}
+          >
+            Cache cold start
+          </button>
+          <button
+            className={`btn ${config.chaosAzOutage ? "btn-primary" : ""}`}
+            onClick={() => set({ chaosAzOutage: !config.chaosAzOutage })}
+          >
+            AZ outage (−33%)
+          </button>
+          <button
+            className={`btn ${config.chaosDbFailover ? "btn-primary" : ""}`}
+            disabled={!config.dbEnabled}
+            onClick={() => set({ chaosDbFailover: !config.chaosDbFailover })}
+          >
+            DB failover
+          </button>
+          {(config.chaosCacheColdStart || config.chaosAzOutage || config.chaosDbFailover) && (
+            <button
+              className="btn"
+              onClick={() =>
+                set({
+                  chaosCacheColdStart: false,
+                  chaosAzOutage: false,
+                  chaosDbFailover: false,
+                })
+              }
+            >
+              Clear faults
+            </button>
+          )}
         </div>
       </div>
 
