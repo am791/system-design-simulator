@@ -18,7 +18,7 @@ By adjusting traffic patterns, scaling knobs, resilience controls, and chaos fau
 - How **CDN / edge caching** slashes both origin load and monthly internet egress cost (`$/1M requests`)
 - How **Single Points of Failure (SPOFs)** turn chaos faults (`Cache cold start`, `AZ outage`, `DB failover`) into full outages
 
-The goal is **directional correctness and senior-level intuition**, not exact cloud billing prediction.
+The goal is **directional correctness and production trade-off intuition**, not exact cloud billing prediction.
 
 ---
 
@@ -41,7 +41,7 @@ The goal is **directional correctness and senior-level intuition**, not exact cl
 - **AZ outage (−33%)** — removes 1/3 of App, Cache, and Queue capacity (100% outage if running 1 app instance)
 - **DB failover** — drops replicated DB capacity to `55%`, or causes a **100% outage** if unreplicated
 
-### Analysis & Interview Tools
+### Analysis & Comparison Tools
 - **Live Request Flow** — dynamic tier-to-tier percentages with bottleneck highlighting
 - **SLO Scorecard** — pass/fail checks (`p99`, error rate, monthly budget, zero SPOFs) for *Standard SaaS*, *High-Scale API*, and *Startup Budget* profiles
 - **A/B Architecture Compare** — pin Snapshot A, experiment live, inspect color-coded deltas across latency/errors/DB sat/cost/unit economics, and restore with one click
