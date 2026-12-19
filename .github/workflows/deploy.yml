@@ -42,5 +42,5 @@ jobs:
         run: |
           npx gh-pages -d dist -x \
             -m "Deploy ${COMMIT_SHA}" \
-            -u "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>" \
+            -u "GitHub Actions <github-actions@users.noreply.github.com>" \
             -r "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO}.git"
